@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duyệt hồ sơ</title>
+<style>
+body{font:14px system-ui,sans-serif;background:#f3f5fa;color:#1f2937;margin:0;padding:20px}
+h1{font-size:21px;margin:0 0 6px} h2{font-size:15px;margin:16px 0 6px}
+.card{background:white;border:1px solid #dfe5ef;border-radius:12px;padding:18px;max-width:980px;margin:auto}
+.badge{color:#3561b6;font-weight:600}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fb;padding:10px;border-radius:8px;margin:0}
+button{background:#315fc4;color:white;border:0;border-radius:7px;padding:9px 14px;cursor:pointer}
+input{padding:8px;border:1px solid #b9c5d6;border-radius:7px} #notice{color:#344866}
+</style>
+</head>
+<body>
+<main class="card">
+<h1>Duyệt kết quả điều tra</h1>
+<p id="case" class="badge">Đang chờ dữ liệu từ host...</p>
+<div class="grid">
+<section><h2>Đánh giá</h2><pre id="assessment"></pre></section>
+<section><h2>Hoàn tiền</h2><pre id="finance"></pre></section>
+<section><h2>Bên chịu trách nhiệm</h2><pre id="parties"></pre></section>
+<section><h2>Xung đột dữ liệu</h2><pre id="conflicts"></pre></section>
+</div>
+<h2>Evidence và agent sử dụng</h2><pre id="evidence"></pre>
+<h2>Timeline</h2><pre id="timeline"></pre>
+<h2>Đánh dấu xem xét</h2>
+<label>Mã lý do <input id="reason" value="MANUAL_REVIEW" maxlength="80"></label>
+<button id="flag" disabled>Đánh dấu case</button><p id="notice"></p>
+</main>
+<script>
+(() => {
+  let caseId = null, nextId = 1;
+  const pending = new Map();
+  const send = (method, params, id) => parent.postMessage(
+    Object.assign({jsonrpc:"2.0", method, params}, id === undefined ? {} : {id}), "*");
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, {resolve, reject});
+      send(method, params, id);
+    });
+  }
+  function resize() {
+    send("ui/notifications/size-changed", {
+      width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight
+    });
+  }
+  function show(id, value) { document.getElementById(id).textContent = JSON.stringify(value, null, 2); }
+  function render(data) {
+    if (!data || !data.case_id) return;
+    caseId = data.case_id;
+    document.getElementById("case").textContent = `Case ${caseId}`;
+    show("assessment", data.assessment);
+    show("finance", data.financial_resolution);
+    show("parties", data.responsible_parties);
+    show("conflicts", data.data_conflicts);
+    show("evidence", data.evidence_refs.map(e => ({ref:e.ref, agents:e.agents.length ? e.agents : ["không liên kết"]})));
+    show("timeline", data.timeline);
+    document.getElementById("flag").disabled = false;
+    resize();
+  }
+  window.addEventListener("message", event => {
+    if (event.source !== window.parent || !event.data || event.data.jsonrpc !== "2.0") return;
+    const msg = event.data;
+    if (msg.id !== undefined && pending.has(msg.id)) {
+      const callback = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) callback.reject(new Error(msg.error.message)); else callback.resolve(msg.result);
+    } else if (msg.method === "ui/notifications/tool-result") {
+      render(msg.params && msg.params.structuredContent);
+    } else if (msg.method === "ui/notifications/tool-input") {
+      document.getElementById("notice").textContent = "Đã nhận yêu cầu duyệt case.";
+    }
+  });
+  document.getElementById("flag").addEventListener("click", async () => {
+    try {
+      const result = await request("tools/call", {name:"flag_case", arguments:{
+        case_id:caseId, reason_code:document.getElementById("reason").value
+      }});
+      const data = result.structuredContent;
+      document.getElementById("notice").textContent = data && data.created ? "Đã đánh dấu." : "Case đã được đánh dấu với lý do này.";
+    } catch (error) {
+      document.getElementById("notice").textContent = `Không đánh dấu được: ${error.message}`;
+    }
+    resize();
+  });
+  request("ui/initialize", {appInfo:{name:"case-review",version:"1.0.0"},appCapabilities:{},protocolVersion:"2026-01-26"})
+    .then(() => { send("ui/notifications/initialized", {}); resize(); })
+    .catch(error => { document.getElementById("notice").textContent = `Không kết nối được host: ${error.message}`; });
+  new ResizeObserver(resize).observe(document.documentElement);
+})();
+</script>
+</body>
+</html>

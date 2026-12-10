@@ -115,4 +115,20 @@ và đọc kết quả test; các quyết định cuối cùng cần được ng
 
 ## 6. Bonus
 
-Chưa triển khai MCP Apps hoặc AG-UI.
+### MCP Apps
+
+Server và host demo nằm trong [`advanced/case_review/`](../../advanced/case_review/). Test
+in-process kiểm tra metadata, MIME resource, evidence chưa liên kết, từ chối path traversal và
+đánh dấu idempotent. Demo đã duyệt `L3A_MOCK_007`, `L3A_MOCK_021`, `L3A_MOCK_004` và đánh dấu
+`L3A_MOCK_004` với lý do `MANUAL_REVIEW`, ghi vào `review/flags.jsonl` mà không sửa output.
+
+![MCP Apps duyệt case](../../advanced/screenshots/mcp-app.png)
+
+### AG-UI
+
+Ứng dụng nằm trong [`advanced/ag_ui_demo/`](../../advanced/ag_ui_demo/); cách chạy và test ở
+[`advanced/README.md`](../../advanced/README.md). Với mock server `fault_rate=0.05`, demo case
+`L3A_MOCK_021` hiển thị 1 lần retry `get_order` rồi hoàn tất; chat trong cùng thread trả lời
+refund 14.10 BRL từ output. Trace demo ghi riêng, không sửa trace dùng nộp bài.
+
+![AG-UI timeline và chat](../../advanced/screenshots/ag-ui.png)

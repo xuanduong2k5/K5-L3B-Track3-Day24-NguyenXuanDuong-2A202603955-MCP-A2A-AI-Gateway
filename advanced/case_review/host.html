@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Case Review · MCP Apps Host</title>
+<style>
+body{font:14px system-ui,sans-serif;background:#e9eef8;color:#21314b;margin:0}
+header{background:#142c59;color:white;padding:16px 5%;font-weight:700;font-size:18px}
+main{max-width:1100px;margin:22px auto;padding:0 20px}.toolbar{background:white;border-radius:12px;padding:16px;display:flex;gap:12px;align-items:center}
+select,button{padding:9px 12px;border-radius:7px;border:1px solid #cbd5e1}button{background:#315fc4;color:white;border:0;cursor:pointer}
+iframe{border:0;width:100%;height:900px;margin-top:12px;background:#f3f5fa;border-radius:12px}
+#status{color:#5a6b83}
+</style>
+</head>
+<body>
+<header>◈ &nbsp; Case Review · MCP Apps</header>
+<main>
+<div class="toolbar"><label for="cases">Chọn case</label><select id="cases"></select><button id="review">Duyệt case</button><span id="status">Đang kết nối...</span></div>
+<iframe id="app" src="/resource" sandbox="allow-scripts" title="MCP case review application"></iframe>
+</main>
+<script>
+(() => {
+  const frame=document.getElementById("app"), status=document.getElementById("status");
+  let initialized=false;
+  const send=(payload)=>frame.contentWindow.postMessage(payload,"*");
+  async function tool(name,args) {
+    const res=await fetch("/api/tool",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,arguments:args})});
+    if(!res.ok) throw new Error(`Tool thất bại (${res.status})`);
+    return res.json();
+  }
+  async function review() {
+    if(!initialized) { status.textContent="UI chưa sẵn sàng"; return; }
+    const caseId=document.getElementById("cases").value;
+    try {
+      status.textContent="Đang tải...";
+      send({jsonrpc:"2.0",method:"ui/notifications/tool-input",params:{arguments:{case_id:caseId}}});
+      const result=await tool("review_case",{case_id:caseId});
+      send({jsonrpc:"2.0",method:"ui/notifications/tool-result",params:result});
+      status.textContent=`Đang duyệt ${caseId}`;
+    } catch(error) { status.textContent=error.message; }
+  }
+  window.addEventListener("message",async event=>{
+    if(event.source!==frame.contentWindow || !event.data || event.data.jsonrpc!=="2.0") return;
+    const msg=event.data;
+    if(msg.method==="ui/initialize") {
+      send({jsonrpc:"2.0",id:msg.id,result:{protocolVersion:"2026-01-26",hostInfo:{name:"local-review-host",version:"1.0.0"},hostCapabilities:{}}});
+    } else if(msg.method==="ui/notifications/initialized") {
+      initialized=true; status.textContent="Sẵn sàng"; if(document.getElementById("cases").value) review();
+    } else if(msg.method==="ui/notifications/size-changed") {
+      frame.style.height=`${Math.max(500,Math.min(3000,Number(msg.params.height)||900))}px`;
+    } else if(msg.method==="tools/call" && msg.params && msg.params.name==="flag_case") {
+      try { send({jsonrpc:"2.0",id:msg.id,result:await tool("flag_case",msg.params.arguments)}); }
+      catch(error) { send({jsonrpc:"2.0",id:msg.id,error:{code:-32603,message:error.message}}); }
+    }
+  });
+  document.getElementById("review").addEventListener("click",review);
+  fetch("/api/cases").then(response=>{if(!response.ok) throw new Error("Không tải được danh sách");return response.json();})
+    .then(data=>{
+      const select=document.getElementById("cases");
+      for(const id of data.case_ids){const option=document.createElement("option");option.value=id;option.textContent=id;select.append(option);}
+      if(initialized && select.value) review();
+    }).catch(error=>{status.textContent=error.message;});
+})();
+</script>
+</body>
+</html>
